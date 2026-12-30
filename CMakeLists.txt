@@ -44,6 +44,7 @@ FetchContent_MakeAvailable(httplib json)
 # Targets
 # ---------------------------------------------------------------------------
 add_library(auth_core STATIC
+  src/api.cpp
   src/config.cpp
   src/supabase_auth_client.cpp)
 target_include_directories(auth_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -67,6 +68,7 @@ if(AUTH_API_BUILD_TESTS)
   enable_testing()
   include(GoogleTest)
   add_executable(auth_api_tests
+    tests/api_tests.cpp
     tests/config_tests.cpp
     tests/supabase_auth_client_tests.cpp)
   target_link_libraries(auth_api_tests PRIVATE auth_core GTest::gtest_main)

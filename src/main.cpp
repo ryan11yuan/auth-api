@@ -7,6 +7,7 @@
 #include <iostream>
 #include <thread>
 
+#include "api.hpp"
 #include "config.hpp"
 #include "supabase_auth_client.hpp"
 
@@ -30,6 +31,7 @@ int run() {
     }
 
     httplib::Server server;
+    register_routes(server, auth);
     // cpp-httplib's default, SO_REUSEPORT, would let a second copy of the
     // server silently share the port. SO_REUSEADDR only allows quick restarts.
     server.set_socket_options([](socket_t sock) {
