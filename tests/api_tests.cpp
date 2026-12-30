@@ -2,7 +2,9 @@
 // network and no Supabase project needed.
 #include <gtest/gtest.h>
 
+#include <map>
 #include <nlohmann/json.hpp>
+#include <string>
 #include <utility>
 
 #include "api.hpp"
@@ -167,6 +169,35 @@ TEST_F(ApiTest, LogoutEndsTheSessionWithAnEmpty204) {
 TEST_F(ApiTest, LogoutIs502IfSupabaseGoesDownAfterVerification) {
     auth.sign_out_down = true;
     expect_error(post("/auth/logout", "", "Bearer good-token"), 502, "Auth provider unavailable");
+}
+
+TEST_F(ApiTest, OpenApiSpecCoversEveryRouteAndMarksTheProtectedOnes) {
+    const auto res = get("/openapi.json");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 200);
+    const json spec = json::parse(res->body);
+    EXPECT_EQ(spec["components"]["securitySchemes"]["bearerAuth"],
+              (json{{"type", "http"}, {"scheme", "bearer"}, {"bearerFormat", "JWT"}}));
+
+    const std::map<std::string, bool> is_protected{
+        {"/auth/signup", false},      {"/auth/login", false},        {"/auth/logout", true},
+        {"/public/info", false},      {"/protected/profile", true},  {"/protected/dashboard", true}};
+    EXPECT_EQ(spec["paths"].size(), is_protected.size());
+    for (const auto& [path, needs_token] : is_protected) {
+        SCOPED_TRACE(path);
+        ASSERT_TRUE(spec["paths"].contains(path));
+        const json& operation = *spec["paths"][path].begin();
+        EXPECT_EQ(operation.contains("security"), needs_token);
+        EXPECT_EQ(operation["responses"].contains("401"), needs_token || path == "/auth/login");
+    }
+}
+
+TEST_F(ApiTest, DocsServesSwaggerUi) {
+    const auto res = get("/docs");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 200);
+    EXPECT_TRUE(res->get_header_value("Content-Type").starts_with("text/html"));
+    EXPECT_NE(res->body.find("/openapi.json"), std::string::npos);
 }
 
 TEST_F(ApiTest, UnknownRouteIsAJson404) {

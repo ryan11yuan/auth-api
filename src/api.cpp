@@ -6,6 +6,7 @@
 #include <string>
 
 #include "auth_middleware.hpp"
+#include "docs.hpp"
 #include "responses.hpp"
 
 using httplib::Request;
@@ -68,6 +69,7 @@ void add_error_handlers(httplib::Server& server) {
 void register_routes(httplib::Server& server, const AuthClient& auth) {
     server.set_payload_max_length(64 * 1024);
     add_error_handlers(server);
+    register_docs(server);
 
     server.Post("/auth/signup", [&auth](const Request& req, Response& res) {
         const auto credentials = read_credentials(req, res);
