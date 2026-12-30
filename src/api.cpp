@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-#include "bearer.hpp"
+#include "auth_middleware.hpp"
 #include "responses.hpp"
 
 using httplib::Request;
@@ -105,18 +105,22 @@ void register_routes(httplib::Server& server, const AuthClient& auth) {
         send_json(res, 200, {{"message", "Welcome stranger! This info is public."}});
     });
 
-    server.Get("/protected/profile", [&auth](const Request& req, Response& res) {
-        const auto token = parse_bearer(req.get_header_value("Authorization"));
-        if (!token) return send_unauthorized(res, "Access token required");
-
-        const AuthResult result = auth.getUser(*token);
+    server.Post("/auth/logout", require_auth(auth, [&auth](const Request&, Response& res, const AuthenticatedUser& user) {
+        const AuthResult result = auth.signOut(user.access_token);
         if (result.unavailable()) return send_unavailable(res);
+        // Verified a moment ago but refused now: the session just ended.
         if (!result.ok()) return send_unauthorized(res, "Invalid or expired token");
+        res.status = 204;
+    }));
 
-        json profile;
-        for (const char* key : {"id", "email", "created_at", "last_sign_in_at"}) {
-            profile[key] = field(result.body, key);
-        }
-        send_json(res, 200, profile);
-    });
+    server.Get("/protected/profile", require_auth(auth, [](const Request&, Response& res, const AuthenticatedUser& user) {
+        send_json(res, 200, {{"id", user.id},
+                             {"email", user.email},
+                             {"created_at", user.created_at},
+                             {"last_sign_in_at", user.last_sign_in_at}});
+    }));
+
+    server.Get("/protected/dashboard", require_auth(auth, [](const Request&, Response& res, const AuthenticatedUser& user) {
+        send_json(res, 200, {{"message", "Welcome to your dashboard, " + user.email}, {"user_id", user.id}});
+    }));
 }

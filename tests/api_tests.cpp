@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <nlohmann/json.hpp>
+#include <utility>
 
 #include "api.hpp"
 #include "fake_auth_client.hpp"
@@ -19,15 +20,15 @@ protected:
         api.start();
     }
 
-    httplib::Result post(const std::string& path, const std::string& body) {
-        return httplib::Client(api.url()).Post(path, body, "application/json");
-    }
-
-    // GET, with an Authorization header unless `authorization` is empty.
+    // An empty `authorization` sends no Authorization header.
     httplib::Result get(const std::string& path, const std::string& authorization = "") {
-        httplib::Headers headers;
-        if (!authorization.empty()) headers.emplace("Authorization", authorization);
-        return httplib::Client(api.url()).Get(path, headers);
+        return httplib::Client(api.url()).Get(path, headers(authorization));
+    }
+    httplib::Result post(const std::string& path, const std::string& body, const std::string& authorization = "") {
+        return httplib::Client(api.url()).Post(path, headers(authorization), body, "application/json");
+    }
+    static httplib::Headers headers(const std::string& authorization) {
+        return authorization.empty() ? httplib::Headers{} : httplib::Headers{{"Authorization", authorization}};
     }
 
     static void expect_error(const httplib::Result& res, int status, const std::string& message) {
@@ -103,13 +104,37 @@ TEST_F(ApiTest, PublicInfoNeedsNoToken) {
     EXPECT_EQ(json::parse(res->body), (json{{"message", "Welcome stranger! This info is public."}}));
 }
 
-TEST_F(ApiTest, ProfileWithoutABearerTokenIs401) {
+// Every protected route must be behind the middleware.
+class ProtectedRouteTest : public ApiTest, public ::testing::WithParamInterface<std::pair<const char*, const char*>> {
+protected:
+    httplib::Result call(const std::string& authorization) {
+        const auto [method, path] = GetParam();
+        return std::string(method) == "POST" ? post(path, "", authorization) : get(path, authorization);
+    }
+};
+
+TEST_P(ProtectedRouteTest, MissingOrMalformedTokenIs401) {
     for (const char* header : {"", "Bearer", "Basic x", "Bearer a b"}) {
         SCOPED_TRACE(header);
-        expect_error(get("/protected/profile", header), 401, "Access token required");
+        expect_error(call(header), 401, "Access token required");
     }
     EXPECT_EQ(auth.calls, 0);
 }
+
+TEST_P(ProtectedRouteTest, InvalidTokenIs401) {
+    expect_error(call("Bearer good-tokem"), 401, "Invalid or expired token");
+    EXPECT_FALSE(auth.signed_out);
+}
+
+TEST_P(ProtectedRouteTest, SupabaseDownIs502) {
+    auth.down = true;
+    expect_error(call("Bearer good-token"), 502, "Auth provider unavailable");
+}
+
+INSTANTIATE_TEST_SUITE_P(Routes, ProtectedRouteTest,
+                         ::testing::Values(std::pair{"GET", "/protected/profile"},
+                                           std::pair{"GET", "/protected/dashboard"},
+                                           std::pair{"POST", "/auth/logout"}));
 
 TEST_F(ApiTest, ProfileWithAValidTokenReturnsTheUser) {
     for (const char* header : {"Bearer good-token", "bearer good-token"}) {
@@ -123,13 +148,25 @@ TEST_F(ApiTest, ProfileWithAValidTokenReturnsTheUser) {
     }
 }
 
-TEST_F(ApiTest, ProfileWithAnInvalidTokenIs401) {
-    expect_error(get("/protected/profile", "Bearer good-tokem"), 401, "Invalid or expired token");
+TEST_F(ApiTest, DashboardGreetsTheUser) {
+    const auto res = get("/protected/dashboard", "Bearer good-token");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 200);
+    EXPECT_EQ(json::parse(res->body),
+              (json{{"message", "Welcome to your dashboard, ada@example.com"}, {"user_id", "user-1"}}));
 }
 
-TEST_F(ApiTest, ProfileIs502WhenSupabaseIsDown) {
-    auth.down = true;
-    expect_error(get("/protected/profile", "Bearer good-token"), 502, "Auth provider unavailable");
+TEST_F(ApiTest, LogoutEndsTheSessionWithAnEmpty204) {
+    const auto res = post("/auth/logout", "", "Bearer good-token");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 204);
+    EXPECT_EQ(res->body, "");
+    EXPECT_TRUE(auth.signed_out);
+}
+
+TEST_F(ApiTest, LogoutIs502IfSupabaseGoesDownAfterVerification) {
+    auth.sign_out_down = true;
+    expect_error(post("/auth/logout", "", "Bearer good-token"), 502, "Auth provider unavailable");
 }
 
 TEST_F(ApiTest, UnknownRouteIsAJson404) {

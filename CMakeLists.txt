@@ -45,6 +45,7 @@ FetchContent_MakeAvailable(httplib json)
 # ---------------------------------------------------------------------------
 add_library(auth_core STATIC
   src/api.cpp
+  src/auth_middleware.cpp
   src/bearer.cpp
   src/config.cpp
   src/supabase_auth_client.cpp)
