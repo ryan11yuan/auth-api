@@ -105,11 +105,18 @@ void register_routes(httplib::Server& server, const AuthClient& auth) {
         send_json(res, 200, {{"message", "Welcome stranger! This info is public."}});
     });
 
-    // Only checks that a token is present; it is not verified yet.
-    server.Get("/protected/profile", [](const Request& req, Response& res) {
-        if (!parse_bearer(req.get_header_value("Authorization"))) {
-            return send_unauthorized(res, "Access token required");
+    server.Get("/protected/profile", [&auth](const Request& req, Response& res) {
+        const auto token = parse_bearer(req.get_header_value("Authorization"));
+        if (!token) return send_unauthorized(res, "Access token required");
+
+        const AuthResult result = auth.getUser(*token);
+        if (result.unavailable()) return send_unavailable(res);
+        if (!result.ok()) return send_unauthorized(res, "Invalid or expired token");
+
+        json profile;
+        for (const char* key : {"id", "email", "created_at", "last_sign_in_at"}) {
+            profile[key] = field(result.body, key);
         }
-        send_json(res, 200, {{"message", "Token received, but not verified yet"}});
+        send_json(res, 200, profile);
     });
 }

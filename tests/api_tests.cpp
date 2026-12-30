@@ -111,6 +111,27 @@ TEST_F(ApiTest, ProfileWithoutABearerTokenIs401) {
     EXPECT_EQ(auth.calls, 0);
 }
 
+TEST_F(ApiTest, ProfileWithAValidTokenReturnsTheUser) {
+    for (const char* header : {"Bearer good-token", "bearer good-token"}) {
+        const auto res = get("/protected/profile", header);
+        ASSERT_TRUE(res);
+        EXPECT_EQ(res->status, 200);
+        EXPECT_EQ(json::parse(res->body), (json{{"id", "user-1"},
+                                                {"email", "ada@example.com"},
+                                                {"created_at", "2026-01-01T00:00:00Z"},
+                                                {"last_sign_in_at", "2026-01-02T00:00:00Z"}}));
+    }
+}
+
+TEST_F(ApiTest, ProfileWithAnInvalidTokenIs401) {
+    expect_error(get("/protected/profile", "Bearer good-tokem"), 401, "Invalid or expired token");
+}
+
+TEST_F(ApiTest, ProfileIs502WhenSupabaseIsDown) {
+    auth.down = true;
+    expect_error(get("/protected/profile", "Bearer good-token"), 502, "Auth provider unavailable");
+}
+
 TEST_F(ApiTest, UnknownRouteIsAJson404) {
     expect_error(get("/nope"), 404, "Not found");
 }
