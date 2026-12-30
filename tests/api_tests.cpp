@@ -23,6 +23,13 @@ protected:
         return httplib::Client(api.url()).Post(path, body, "application/json");
     }
 
+    // GET, with an Authorization header unless `authorization` is empty.
+    httplib::Result get(const std::string& path, const std::string& authorization = "") {
+        httplib::Headers headers;
+        if (!authorization.empty()) headers.emplace("Authorization", authorization);
+        return httplib::Client(api.url()).Get(path, headers);
+    }
+
     static void expect_error(const httplib::Result& res, int status, const std::string& message) {
         ASSERT_TRUE(res);
         EXPECT_EQ(res->status, status);
@@ -89,8 +96,23 @@ TEST_F(ApiTest, SignupAndLoginAre502WhenSupabaseIsDown) {
     expect_error(post("/auth/login", kLogin), 502, "Auth provider unavailable");
 }
 
+TEST_F(ApiTest, PublicInfoNeedsNoToken) {
+    const auto res = get("/public/info");
+    ASSERT_TRUE(res);
+    EXPECT_EQ(res->status, 200);
+    EXPECT_EQ(json::parse(res->body), (json{{"message", "Welcome stranger! This info is public."}}));
+}
+
+TEST_F(ApiTest, ProfileWithoutABearerTokenIs401) {
+    for (const char* header : {"", "Bearer", "Basic x", "Bearer a b"}) {
+        SCOPED_TRACE(header);
+        expect_error(get("/protected/profile", header), 401, "Access token required");
+    }
+    EXPECT_EQ(auth.calls, 0);
+}
+
 TEST_F(ApiTest, UnknownRouteIsAJson404) {
-    expect_error(httplib::Client(api.url()).Get("/nope"), 404, "Not found");
+    expect_error(get("/nope"), 404, "Not found");
 }
 
 }  // namespace

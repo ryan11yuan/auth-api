@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "bearer.hpp"
 #include "responses.hpp"
 
 using httplib::Request;
@@ -98,5 +99,17 @@ void register_routes(httplib::Server& server, const AuthClient& auth) {
             session[key] = field(result.body, key);
         }
         send_json(res, 200, session);
+    });
+
+    server.Get("/public/info", [](const Request&, Response& res) {
+        send_json(res, 200, {{"message", "Welcome stranger! This info is public."}});
+    });
+
+    // Only checks that a token is present; it is not verified yet.
+    server.Get("/protected/profile", [](const Request& req, Response& res) {
+        if (!parse_bearer(req.get_header_value("Authorization"))) {
+            return send_unauthorized(res, "Access token required");
+        }
+        send_json(res, 200, {{"message", "Token received, but not verified yet"}});
     });
 }
